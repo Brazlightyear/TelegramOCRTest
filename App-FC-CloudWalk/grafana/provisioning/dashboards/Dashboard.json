@@ -1,0 +1,182 @@
+{
+  "title": "Monitor de fraudes",
+  "uid": "fraud-full-3baefe",
+  "timezone": "browser",
+  "schemaVersion": 39,
+  "version": 1,
+  "refresh": "30s",
+  "time": {
+    "from": "now-7d",
+    "to": "now"
+  },
+  "tags": [
+    "fraud",
+    "cloudwalk",
+    "full"
+  ],
+  "panels": [
+    {
+      "type": "stat",
+      "title": "Mensagens ingeridas",
+      "id": 1,
+      "gridPos": {
+        "h": 4,
+        "w": 12,
+        "x": 0,
+        "y": 0
+      },
+      "datasource": {
+        "type": "postgres",
+        "uid": "FraudDB"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "format": "table",
+          "rawQuery": true,
+          "rawSql": "\nSELECT\n  COUNT(*) AS value\nFROM messages\nWHERE $__timeFilter(date);\n"
+        }
+      ],
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "values": false
+        },
+        "orientation": "auto",
+        "textMode": "value"
+      }
+    },
+    {
+      "type": "stat",
+      "title": "Mensagens com imagem",
+      "id": 2,
+      "gridPos": {
+        "h": 4,
+        "w": 12,
+        "x": 12,
+        "y": 0
+      },
+      "datasource": {
+        "type": "postgres",
+        "uid": "FraudDB"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "format": "table",
+          "rawQuery": true,
+          "rawSql": "\nSELECT\n  COUNT(*) AS value\nFROM messages\nWHERE $__timeFilter(date) AND COALESCE(has_image, false) = true;\n"
+        }
+      ],
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "values": false
+        },
+        "orientation": "auto",
+        "textMode": "value"
+      }
+    },
+    {
+      "type": "timeseries",
+      "title": "Ingestão por minuto",
+      "id": 3,
+      "gridPos": {
+        "h": 8,
+        "w": 24,
+        "x": 0,
+        "y": 4
+      },
+      "datasource": {
+        "type": "postgres",
+        "uid": "FraudDB"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "format": "time_series",
+          "rawQuery": true,
+          "rawSql": "\nSELECT\n  $__timeGroup(date, '1m') AS time,\n  COUNT(*)::double precision AS msgs\nFROM messages\nWHERE $__timeFilter(date)\nGROUP BY 1\nORDER BY 1;\n"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {},
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom"
+        },
+        "tooltip": {
+          "mode": "single"
+        }
+      }
+    },
+    {
+      "type": "timeseries",
+      "title": "Riscos",
+      "id": 4,
+      "gridPos": {
+        "h": 8,
+        "w": 24,
+        "x": 0,
+        "y": 12
+      },
+      "datasource": {
+        "type": "postgres",
+        "uid": "FraudDB"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "format": "time_series",
+          "rawQuery": true,
+          "rawSql": "\nWITH base AS (\n  SELECT\n    date,\n    COALESCE(NULLIF(ocr_hits, ''), NULL) AS ocr_hits,\n    COALESCE(NULLIF(keywords_hit, ''), NULL) AS keywords_hit\n  FROM messages\n  WHERE $__timeFilter(date)\n),\nscored AS (\n  SELECT\n    date,\n    CASE\n      WHEN ocr_hits IS NOT NULL THEN 'HIGH'\n      WHEN keywords_hit ~* '(fraude|golpe|clon(ad|agem|ado)|carding|skimmer|shimming|dump|dumps|track1|track2|fullz|cvv|cart[aã]o clonado|pix)'\n           THEN 'MEDIUM'\n      WHEN keywords_hit IS NOT NULL THEN 'LOW'\n      ELSE 'LOW'\n    END AS risk\n  FROM base\n)\nSELECT\n  $__timeGroup(date, '1h') AS time,\n  risk,\n  COUNT(*)::double precision AS hits\nFROM scored\nGROUP BY 1, 2\nORDER BY 1, 2;\n"
+        }
+      ],
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom"
+        },
+        "tooltip": {
+          "mode": "single"
+        }
+      }
+    },
+    {
+      "type": "table",
+      "title": "Linha do tempo",
+      "id": 5,
+      "gridPos": {
+        "h": 12,
+        "w": 24,
+        "x": 0,
+        "y": 20
+      },
+      "datasource": {
+        "type": "postgres",
+        "uid": "FraudDB"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "format": "table",
+          "rawQuery": true,
+          "rawSql": "\nSELECT\n  date                              AS \"Data/Hora\",\n  chat_title                        AS \"Grupo\",\n  keywords_hit                      AS \"Palavras-chave\",\n  LEFT(text, 30) || '...'           AS \"Trecho da mensagem\",\n  image_text                        AS \"Trecho OCR\",\n  ocr_hits                          AS \"Marca (OCR)\"\nFROM messages\nORDER BY date DESC\nLIMIT 200;\n"
+        }
+      ],
+      "options": {
+        "showHeader": true,
+        "footer": {
+          "show": false
+        }
+      }
+    }
+  ]
+}

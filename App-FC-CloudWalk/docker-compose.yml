@@ -1,0 +1,61 @@
+networks:
+  stack: {}
+
+services:
+  postgres:
+    image: postgres:16
+    container_name: postgres
+    env_file: [.env]
+    environment:
+      POSTGRES_USER: ${PG_USER}
+      POSTGRES_PASSWORD: ${PG_PASSWORD}
+      POSTGRES_DB: ${PG_DB}
+    command: ["postgres", "-c", "port=5433"]
+    ports:
+      - "5433:5433"
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    networks: [stack]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${PG_USER} -d ${PG_DB} -p 5433"]
+      interval: 5s
+      timeout: 5s
+      retries: 30
+      start_period: 10s
+    restart: unless-stopped
+
+  app:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: telegram-fraud-app
+    env_file: [.env]
+    command: ["python", "-m", "src.main"]
+    depends_on:
+      postgres:
+        condition: service_healthy
+    networks: [stack]
+    restart: unless-stopped
+
+  grafana:
+    image: grafana/grafana:11.1.0
+    container_name: grafana
+    depends_on:
+      postgres:
+        condition: service_healthy
+    env_file: [.env]   # usa PG_USER/PG_PASSWORD/PG_DB
+    environment:
+      GF_SECURITY_ADMIN_USER: admin
+      GF_SECURITY_ADMIN_PASSWORD: admin
+      GF_USERS_DEFAULT_THEME: dark
+    ports:
+      - "3000:3000"
+    volumes:
+      - grafana_data:/var/lib/grafana
+      - ./grafana/provisioning:/etc/grafana/provisioning
+    networks: [stack]
+    restart: unless-stopped
+
+volumes:
+  pgdata:
+  grafana_data:
